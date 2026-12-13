@@ -24,7 +24,7 @@ class TestRouteAfterReview:
         }
         assert self.route(state) == "revise"
 
-    def test_max_revisions_forces_accept(self) -> None:
+    def test_max_revisions_stops_loop(self) -> None:
         state = {
             "review": ReviewResult(
                 approved=False, score=5.0, feedback="Still off", issues=[],

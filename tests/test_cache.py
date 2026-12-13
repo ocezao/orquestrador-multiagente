@@ -57,7 +57,8 @@ async def test_cache_hit_above_threshold(
 async def test_cache_set_stores_three_keys(
     mock_redis: AsyncMock, mock_embeddings: AsyncMock,
 ) -> None:
-    pipe_mock = AsyncMock()
+    pipe_mock = MagicMock()
+    pipe_mock.execute = AsyncMock()
     pipe_mock.__aenter__ = AsyncMock(return_value=pipe_mock)
     pipe_mock.__aexit__ = AsyncMock(return_value=False)
     mock_redis.pipeline = MagicMock(return_value=pipe_mock)
