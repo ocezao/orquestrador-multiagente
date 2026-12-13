@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TypedDict
+from collections.abc import Awaitable
+from typing import Protocol, TypedDict
 
 from pydantic import BaseModel, Field
 
@@ -37,6 +38,8 @@ class PipelineState(TypedDict, total=False):
     topic: str
     brand_context: str
 
+    content_type: str
+
     # Intermediate
     strategy: Strategy
     draft: str
@@ -49,3 +52,11 @@ class PipelineState(TypedDict, total=False):
     # Observability
     status: str
     trace: list[str]
+
+
+class AgentNode(Protocol):
+    def __call__(self, state: PipelineState) -> Awaitable[PipelineState]: ...
+
+
+class FinalNode(Protocol):
+    def __call__(self, state: PipelineState) -> PipelineState: ...

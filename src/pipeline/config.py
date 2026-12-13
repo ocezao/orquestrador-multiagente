@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pydantic import Field
 from pydantic_settings import BaseSettings
 
 
@@ -24,7 +25,8 @@ class Settings(BaseSettings):
     api_port: int = 8000
 
     # Pipeline behaviour
-    max_revisions: int = 3
-    review_score_threshold: float = 7.0
+    max_revisions: int = Field(default=3, ge=0, le=8)
+    max_model_calls: int = Field(default=7, ge=3, le=19)
+    review_score_threshold: float = Field(default=7.0, ge=0.0, le=10.0)
     enable_cache: bool = True
     enable_hitl: bool = False

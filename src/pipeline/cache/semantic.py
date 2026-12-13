@@ -61,7 +61,7 @@ class SemanticCache:
 
         if best_score >= self._threshold and best_key is not None:
             raw = await self._redis.get(f"{self._ns}:val:{best_key}")
-            return raw.decode() if raw else None
+            return raw.decode() if isinstance(raw, bytes) else raw
         return None
 
     async def set(self, query: str, response: str) -> None:

@@ -5,7 +5,7 @@ from __future__ import annotations
 from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 
-from pipeline.graph.state import PipelineState, ReviewResult
+from pipeline.graph.state import AgentNode, PipelineState, ReviewResult
 
 PROMPT = ChatPromptTemplate.from_messages([
     (
@@ -22,11 +22,13 @@ PROMPT = ChatPromptTemplate.from_messages([
 ])
 
 
-def create_reviewer(llm: BaseChatModel, score_threshold: float = 7.0):
+def create_reviewer(
+    llm: BaseChatModel, score_threshold: float = 7.0,
+) -> AgentNode:
     """Return a LangGraph node that reviews drafts with a quality gate."""
     chain = PROMPT | llm.with_structured_output(ReviewResult)
 
-    async def node(state: PipelineState) -> dict:
+    async def node(state: PipelineState) -> PipelineState:
         strategy = state["strategy"]
         result = await chain.ainvoke({
             "threshold": score_threshold,
@@ -34,10 +36,13 @@ def create_reviewer(llm: BaseChatModel, score_threshold: float = 7.0):
             "draft": state["draft"],
         })
 
-        # Enforce threshold as a guardrail.LLM scores are suggestive, not authoritative
-        result.approved = result.score >= score_threshold
+        result = ReviewResult.model_validate(result)
+        # Both the structured verdict and the numerical threshold must pass.
+        result.approved = (
+            result.approved and result.score >= score_threshold and bool(state["draft"].strip())
+        )
 
-        update: dict = {
+        update: PipelineState = {
             "review": result,
             "status": "approved" if result.approved else "revision_needed",
             "trace": [
@@ -46,8 +51,6 @@ def create_reviewer(llm: BaseChatModel, score_threshold: float = 7.0):
                 f"({result.score}/10)",
             ],
         }
-        if result.approved:
-            update["final_content"] = state["draft"]
         return update
 
     return node

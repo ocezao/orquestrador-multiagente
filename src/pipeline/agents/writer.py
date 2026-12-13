@@ -5,7 +5,7 @@ from __future__ import annotations
 from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 
-from pipeline.graph.state import PipelineState
+from pipeline.graph.state import AgentNode, PipelineState
 
 PROMPT = ChatPromptTemplate.from_messages([
     (
@@ -24,11 +24,13 @@ PROMPT = ChatPromptTemplate.from_messages([
 ])
 
 
-def create_writer(llm: BaseChatModel):
+def create_writer(
+    llm: BaseChatModel,
+) -> AgentNode:
     """Return a LangGraph node that drafts (or revises) content."""
     chain = PROMPT | llm
 
-    async def node(state: PipelineState) -> dict:
+    async def node(state: PipelineState) -> PipelineState:
         strategy = state["strategy"]
         review = state.get("review")
 
@@ -51,6 +53,8 @@ def create_writer(llm: BaseChatModel):
             "revision_context": revision_context,
         })
 
+        if not isinstance(response.content, str):
+            raise ValueError("O redator deve retornar texto.")
         count = state.get("revision_count", 0) + (1 if review else 0)
         return {
             "draft": response.content,

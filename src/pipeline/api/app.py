@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -12,7 +13,7 @@ from pipeline.config import Settings
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Initialize shared resources on startup, clean up on shutdown."""
     app.state.settings = Settings()
     yield
@@ -21,8 +22,8 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     """Application factory.used by uvicorn and tests."""
     app = FastAPI(
-        title="Agentic Content Pipeline",
-        description="Multi-agent content generation with LangGraph",
+        title="Orquestrador multiagente",
+        description="Estratégia, redação e revisão com limite de chamadas",
         version=__version__,
         lifespan=lifespan,
     )

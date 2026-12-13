@@ -14,6 +14,8 @@ class PipelineRequest(BaseModel):
 
 
 class PipelineResponse(BaseModel):
+    status: str
+    model_calls: int
     final_content: str
     strategy: Strategy
     review: ReviewResult | None = None

@@ -5,7 +5,7 @@ from __future__ import annotations
 from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 
-from pipeline.graph.state import PipelineState, Strategy
+from pipeline.graph.state import AgentNode, PipelineState, Strategy
 
 PROMPT = ChatPromptTemplate.from_messages([
     (
@@ -18,15 +18,18 @@ PROMPT = ChatPromptTemplate.from_messages([
 ])
 
 
-def create_strategist(llm: BaseChatModel):
+def create_strategist(
+    llm: BaseChatModel,
+) -> AgentNode:
     """Return a LangGraph node that generates a content strategy."""
     chain = PROMPT | llm.with_structured_output(Strategy)
 
-    async def node(state: PipelineState) -> dict:
+    async def node(state: PipelineState) -> PipelineState:
         strategy = await chain.ainvoke({
             "topic": state["topic"],
             "brand_context": state.get("brand_context", ""),
         })
+        strategy = Strategy.model_validate(strategy)
         return {
             "strategy": strategy,
             "status": "strategy_complete",
