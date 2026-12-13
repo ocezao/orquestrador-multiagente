@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
@@ -14,7 +15,7 @@ from pipeline.agents.reviewer import create_reviewer
 from pipeline.agents.strategist import create_strategist
 from pipeline.agents.writer import create_writer
 from pipeline.config import Settings
-from pipeline.graph.state import FinalNode, PipelineState
+from pipeline.graph.state import FinalNode, PipelineState, ReviewResult, Strategy
 from pipeline.llm import get_llm
 
 
@@ -102,4 +103,7 @@ def create_pipeline(
         graph.add_edge(terminal, END)
 
     # --- Compile ---
-    return graph.compile(checkpointer=MemorySaver() if settings.enable_hitl else None)
+    if not settings.enable_hitl:
+        return graph.compile()
+    serializer = JsonPlusSerializer(allowed_msgpack_modules=[Strategy, ReviewResult])
+    return graph.compile(checkpointer=MemorySaver(serde=serializer))

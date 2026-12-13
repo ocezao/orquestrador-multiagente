@@ -15,7 +15,8 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = [
-    "langgraph>=0.2.60",
+    "langgraph>=1.0,<2",
+    "langgraph-checkpoint>=4.3.2,<5",
     "langchain-core>=0.3.25",
     "langchain-openai>=0.3.0",
     "fastapi>=0.115.0",
