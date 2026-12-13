@@ -77,7 +77,7 @@ asyncio.run(main())
 
 ## Testes e limites
 
-Passaram 23 testes com pytest, incluindo execução do grafo com agentes simulados, limite de orçamento, reprovação e retomada com decisão humana. Ruff e mypy passaram nos módulos da aplicação. O build com `uv build` gerou wheel e distribuição de fontes. A suíte usa Redis simulado. O custo de provedores, a execução de contêineres e a qualidade editorial dos modelos externos ficaram fora da medição.
+Passaram 27 testes com pytest, incluindo execução do grafo com agentes simulados, limite de orçamento, reprovação e retomada com decisão humana. Ruff e mypy passaram nos módulos da aplicação. O build com `uv build` gerou wheel e distribuição de fontes. A suíte usa Redis simulado e cobre o descarte de entradas expiradas, textuais ou com dimensão incompatível. O custo de provedores, a execução de contêineres e a qualidade editorial dos modelos externos ficaram fora da medição.
 
 O orçamento conta invocações lógicas dos agentes. Retentativas internas do SDK, tokens e valores faturados podem variar. O checkpoint se perde ao reiniciar o processo. Mantenha o serviço na rede de confiança e inclua autenticação antes de expor as rotas.
 

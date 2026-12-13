@@ -70,3 +70,13 @@ async def test_cache_set_stores_three_keys(
 
         assert pipe_mock.set.call_count == 2  # vec + val
         assert pipe_mock.sadd.call_count == 1  # keys set
+
+
+@pytest.mark.parametrize("value", [None, "texto", b"curto", bytes(16)])
+async def test_cache_ignores_incompatible_vectors(mock_redis, mock_embeddings, value):
+    mock_redis.smembers.return_value = {b"old"}
+    mock_redis.get.return_value = value
+    with patch("redis.asyncio.from_url", return_value=mock_redis):
+        cache = SemanticCache("redis://localhost", mock_embeddings)
+        assert await cache.get("consulta") is None
+        mock_redis.get.assert_awaited_once_with("pipeline_cache:vec:old")

@@ -48,7 +48,8 @@ class SemanticCache:
         for raw_key in keys:
             key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
             cached_bytes = await self._redis.get(f"{self._ns}:vec:{key}")
-            if cached_bytes is None:
+            # Ignore expired entries and vectors produced with another dimension.
+            if not isinstance(cached_bytes, bytes) or len(cached_bytes) != query_vec.nbytes:
                 continue
 
             cached_vec = np.frombuffer(cached_bytes, dtype=np.float32)
