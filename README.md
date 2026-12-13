@@ -1,143 +1,90 @@
-# Agentic Content Pipeline
+# Orquestrador multiagente
 
-[![CI](https://github.com/Maanik23/agentic-content-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/Maanik23/agentic-content-pipeline/actions)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+Pipeline editorial em Python que distribui uma solicitação entre planejamento, redação e revisão. A adaptação limita o número de chamadas ao modelo e evita que um texto reprovado seja entregue como resultado final ao encerrar o ciclo.
 
-A multi-agent content pipeline built with **LangGraph**, **FastAPI**, and **Redis semantic caching**. Three specialized AI agents collaborate through a stateful graph to strategize, write, and review content: with automatic revision loops and optional human-in-the-loop approval.
+## Arquitetura
 
-## Architecture
+O LangGraph controla as transições. Os agentes usam LangChain, e os modelos Pydantic validam estratégia e parecer. FastAPI oferece geração síncrona e acompanhamento por eventos SSE. O módulo de cache semântico usa NumPy e Redis e está disponível separadamente do caminho principal de geração.
 
 ```mermaid
-graph TD
-    A[Client Request] --> B{Semantic Cache}
-    B -->|Hit| C[Return Cached Response]
-    B -->|Miss| D[Strategist Agent]
-    D -->|Strategy| E[Writer Agent]
-    E -->|Draft| F[Reviewer Agent]
-    F -->|"Score < 7.0"| E
-    F -->|Approved| G{HITL Enabled?}
-    G -->|Yes| H[Human Approval Gate]
-    G -->|No| I[Finalize & Cache]
-    H -->|Approved| I
-    I --> J[Response]
-
-    style D fill:#4A90D9,color:#fff
-    style E fill:#7B68EE,color:#fff
-    style F fill:#E8575A,color:#fff
-    style H fill:#F5A623,color:#fff
+flowchart TD
+    A[Tema e contexto] --> B[Estrategista]
+    B --> C[Redator]
+    C --> D[Revisor]
+    D -->|Reprovado| E{Há revisões e chamadas disponíveis?}
+    E -->|Sim| C
+    E -->|Não| F[Encerrar sem texto final]
+    D -->|Aprovado| G{Requer aprovação humana?}
+    G -->|Não| H[Entregar conteúdo]
+    G -->|Sim| I[Interromper e guardar estado]
+    I -->|Aceite explícito| H
+    I -->|Recusa| F
 ```
 
-## Agents
+## Decisões implementadas
 
-| Agent | Role | Output |
-|---|---|---|
-| **Strategist** | Analyzes brand context and topic to define audience, messaging, tone | `Strategy` (structured) |
-| **Writer** | Generates content matching the strategy; incorporates revision feedback | Raw content string |
-| **Reviewer** | Scores draft 1-10 on accuracy, tone, clarity; auto-approves above threshold | `ReviewResult` (structured) |
+- Cada execução começa com três chamadas lógicas, uma por agente. Uma revisão adicional consome mais duas. Com orçamento 5, um texto reprovado pode receber uma nova rodada. Com 4, o fluxo encerra a tentativa antes de iniciar uma rodada incompleta.
+- O resultado exige parecer positivo, nota mínima e texto preenchido. O limite de revisões retorna `rejected` e o de chamadas retorna `budget_exhausted`. Em ambos, `final_content` fica vazio. A API informa o estado e `model_calls`.
+- O modo de revisão humana interrompe o grafo antes da entrega, guarda o estado em memória e só aceita o booleano `True`. O rascunho fica disponível para a revisão. O grafo retorna o texto ao chamador, sem publicação em plataformas externas.
 
-The reviewer → writer loop runs up to 3 times (configurable), then force-accepts the best draft.
+## Instalação e configuração
 
-## Features
+Use Python 3.12 em um terminal POSIX.
 
-- **Multi-Agent Pipeline**: Strategist → Writer → Reviewer with automatic revision loop
-- **Semantic Caching**: Redis-backed cosine similarity cache that deduplicates LLM calls for equivalent queries
-- **Human-in-the-Loop**: Optional interrupt gate using LangGraph checkpoints for human approval before publish
-- **SSE Streaming**: Real-time Server-Sent Events for pipeline progress
-- **Multi-Provider**: Swap between OpenAI, Google Gemini, and Anthropic via a single env var
-- **Deployment**: Docker Compose, GitHub Actions CI, structured types throughout
-
-## Quick Start
-
-```bash
-git clone https://github.com/Maanik23/agentic-content-pipeline.git
-cd agentic-content-pipeline
-pip install -e ".[dev]"
-
+```sh
+git clone https://github.com/ocezao/orquestrador-multiagente.git
+cd orquestrador-multiagente
+python -m venv .venv
+. .venv/bin/activate
+python -m pip install -e '.[dev]'
 cp .env.example .env
-# Edit .env: add your LLM API key
-
-uvicorn pipeline.api.app:create_app --factory --reload
+python -m pytest -q
+uvicorn pipeline.api.app:create_app --factory --host 127.0.0.1 --port 8000
 ```
 
-**With Docker:**
+Defina `PIPELINE_LLM_API_KEY`, `PIPELINE_LLM_PROVIDER` e `PIPELINE_LLM_MODEL` para gerar conteúdo real. A instalação básica inclui o adaptador OpenAI. Os extras `google` e `anthropic` são opcionais. Ajuste `PIPELINE_MAX_MODEL_CALLS`, `PIPELINE_MAX_REVISIONS` e `PIPELINE_REVIEW_SCORE_THRESHOLD`. Os padrões são 7, 3 e 7, respectivamente. O modo HTTP usa `PIPELINE_ENABLE_HITL=false`. Para subir a API com o Redis local, use `docker compose up --build`.
 
-```bash
-cp .env.example .env
-docker compose up
+## Exemplos
+
+```sh
+curl http://127.0.0.1:8000/health
+curl http://127.0.0.1:8000/generate \
+  -H 'Content-Type: application/json' \
+  -d '{"topic":"Como organizar um inventário de livros","brand_context":"Biblioteca comunitária"}'
 ```
 
-## API
-
-```bash
-# Generate content (sync)
-curl -X POST http://localhost:8000/generate \
-  -H "Content-Type: application/json" \
-  -d '{
-    "topic": "AI Agents in Production",
-    "brand_context": "Enterprise AI consultancy"
-  }'
-
-# Stream pipeline events (SSE)
-curl -N -X POST http://localhost:8000/generate/stream \
-  -H "Content-Type: application/json" \
-  -d '{"topic": "AI Agents in Production"}'
-```
-
-## Programmatic Usage
+Para uma decisão humana, use o grafo diretamente. A API HTTP retorna 409 quando esse modo está habilitado, pois a retomada exige a mesma instância e o mesmo identificador de conversa.
 
 ```python
 import asyncio
-from pipeline import Settings, create_pipeline
+from uuid import uuid4
+from langgraph.types import Command
+from pipeline.config import Settings
+from pipeline.graph.workflow import create_pipeline
 
 async def main():
-    pipeline = create_pipeline(Settings(llm_provider="openai"))
-    result = await pipeline.ainvoke({
-        "topic": "How AI Agents Are Changing Marketing",
-        "brand_context": "AI consultancy for mid-market companies",
-        "revision_count": 0,
-        "trace": [],
-    })
-    print(result["final_content"])
+    graph = create_pipeline(Settings(enable_hitl=True))
+    config = {"configurable": {"thread_id": str(uuid4())}}
+    result = await graph.ainvoke({"topic": "Catálogo de livros"}, config)
+    if result.get("__interrupt__"):
+        print(result["__interrupt__"][0].value["draft"])
+        accepted = input("Aprovar? [s/N] ").strip().lower() == "s"
+        result = await graph.ainvoke(Command(resume=accepted), config)
+    print(result["status"], result.get("final_content", ""))
 
 asyncio.run(main())
 ```
 
-## Configuration
+## Testes e limites
 
-All settings are configurable via environment variables (prefix: `PIPELINE_`):
+Passaram 23 testes com pytest, incluindo execução do grafo com agentes simulados, limite de orçamento, reprovação e retomada com decisão humana. Ruff e mypy passaram nos módulos da aplicação. O build com `uv build` gerou wheel e distribuição de fontes. A suíte usa Redis simulado. O custo de provedores, a execução de contêineres e a qualidade editorial dos modelos externos ficaram fora da medição.
 
-| Variable | Default | Description |
-|---|---|---|
-| `PIPELINE_LLM_PROVIDER` | `openai` | LLM provider (`openai` / `google` / `anthropic`) |
-| `PIPELINE_LLM_MODEL` | `gpt-4o` | Model identifier |
-| `PIPELINE_LLM_API_KEY` | *(required)* | API key for the chosen provider |
-| `PIPELINE_REDIS_URL` | `redis://localhost:6379/0` | Redis connection string |
-| `PIPELINE_CACHE_SIMILARITY_THRESHOLD` | `0.92` | Cosine similarity threshold for cache hits |
-| `PIPELINE_MAX_REVISIONS` | `3` | Maximum writer → reviewer revision loops |
-| `PIPELINE_REVIEW_SCORE_THRESHOLD` | `7.0` | Minimum score (1-10) for auto-approval |
-| `PIPELINE_ENABLE_HITL` | `false` | Enable human-in-the-loop approval gate |
+O orçamento conta invocações lógicas dos agentes. Retentativas internas do SDK, tokens e valores faturados podem variar. O checkpoint se perde ao reiniciar o processo. Mantenha o serviço na rede de confiança e inclua autenticação antes de expor as rotas.
 
-## Development
+## Origem, licença e manutenção
 
-```bash
-pip install -e ".[dev]"
+Adaptação independente de [Maanik23/agentic-content-pipeline](https://github.com/Maanik23/agentic-content-pipeline), a partir do [commit 01db068](https://github.com/Maanik23/agentic-content-pipeline/commit/01db068bf32e97192121716d75a7a191079d00e9). O histórico da branch de origem e o aviso de copyright de Maanik Garg estão preservados. Distribuição sob a [licença MIT](LICENSE). Ao redistribuir cópias ou partes substanciais, inclua o aviso de copyright e o texto da licença.
 
-# Run tests
-pytest --cov=pipeline
+**Mantenedor da adaptação** — Cesar Augusto Machado · [GitHub](https://github.com/ocezao) · [LinkedIn](https://www.linkedin.com/in/cesarmachadoia/)
 
-# Lint & type check
-ruff check src/ tests/
-mypy src/pipeline/ --ignore-missing-imports
-```
-
-## Tech Stack
-
-- **[LangGraph](https://github.com/langchain-ai/langgraph)**: Stateful agent orchestration as a compiled graph
-- **[FastAPI](https://fastapi.tiangolo.com/)**: Async API with SSE streaming
-- **[Redis](https://redis.io/)**: Semantic caching layer with embedding similarity
-- **[Pydantic v2](https://docs.pydantic.dev/)**: Structured LLM outputs and type-safe configuration
-
-## License
-
-[MIT](LICENSE)
+Desenvolvimento assistido por IA. As mudanças desta versão estão descritas acima e registradas nos commits posteriores à base original.
